@@ -21,12 +21,14 @@ import jieba
 import requests
 
 from config import (
-    LLM_API_URL, LLM_MODEL, LLM_TIMEOUT_SHORT,
+    LLM_API_URL, LLM_MODEL,
     SUBCATEGORY_RULES, ENTITY_STRIP_SUFFIXES, DEFAULT_CATEGORY,
 )
 from db_engine import get_cached_classifications, upsert_classification_cache
 
-LLM_BATCH_SIZE = 40  # 每次批量请求LLM分类的未知文本数量上限
+LLM_BATCH_SIZE = 15  # 每次批量请求LLM分类的未知文本数量上限
+                      # （原为40，实测本地小模型生成40条结构化JSON耗时容易失控，
+                      #  调小批次能让单次生成时间更可控、更容易在合理时间内完成）
 
 
 def normalize_entity(raw_text):
@@ -119,15 +121,25 @@ def _call_llm_batch_classify(unknown_texts, fallback_category="其他"):
   {{"index": 1, "category": "...", "sub_category": "...", "entity": "..."}}
 ]
 """
+    # 预估这批数据合理的输出token数上限：每条分类结果大约 25~35 token，
+    # 给到 50/条 的宽松上限做安全边界，硬性防止模型生成失控/陷入重复循环无限拖长时间。
+    max_tokens = 50 * len(unknown_texts) + 100
+
     res = requests.post(
         LLM_API_URL,
         json={
             "model": LLM_MODEL,
             "prompt": prompt,
             "stream": True,
-            "options": {"temperature": 0.1},
+            "format": "json",  # 强制Ollama用受限解码输出合法JSON，
+                                # 避免模型夹带解释文字/markdown导致输出变长、变慢、变得难解析
+            "options": {
+                "temperature": 0.1,
+                "num_predict": max_tokens,  # 硬性上限：generation超过这个token数直接截断停止
+            },
         },
-        timeout=max(LLM_TIMEOUT_SHORT, 10 * len(unknown_texts) // LLM_BATCH_SIZE + 20),
+        timeout=60,  # 流式模式下这是"两个token间最长静默秒数"的探测阈值，不是总耗时预算，
+                     # 用固定值即可，不需要跟着批次大小换算
         stream=True,
     )
     res.raise_for_status()
