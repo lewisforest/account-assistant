@@ -69,9 +69,14 @@ var rows = [];
 document.getElementById("dDate").value = new Date().toISOString().slice(0, 10);
 
 var RULES = [
-  ["订房|酒店|民宿", "住房-住宿"], ["门票|景点|电影", "娱乐-门票"],
-  ["地铁|公交|打车|滴滴|高铁|加油", "交通出行"], ["外卖|午餐|晚餐|早餐|咖啡|超市", "餐饮美食"],
-  ["淘宝|京东|拼多多|天猫", "购物消费"], ["医院|药店", "医疗健康"], ["书|课|教育|学习", "教育提升"]
+  ["工资|薪资|奖金|津贴|报销", "薪资收入"],
+  ["书|课|教育|学习|培训|论文", "教育提升"],
+  ["订房|酒店|民宿|房租|物业", "住房住宿"],
+  ["门票|景点|电影|展览|演出", "文化娱乐"],
+  ["地铁|公交|打车|滴滴|高铁|加油|过路", "交通出行"],
+  ["外卖|午餐|晚餐|早餐|咖啡|超市|买菜|生鲜|水果|聚餐|火锅|瑞幸", "餐饮美食"],
+  ["淘宝|京东|拼多多|天猫|羽绒服|大衣|衣服|家居服|盲盒", "购物消费"],
+  ["医院|药店|维生素|感冒药|体检", "医疗健康"]
 ];
 
 function getCat(desc) {
@@ -127,7 +132,7 @@ function parseText(txt) {
   var head = lines[hIdx].split(sep);
   var iDate = head.findIndex(function(h) { return /日期|时间|date/i.test(h); });
   var iAmt = head.findIndex(function(h) { return /金额|amount|cost/i.test(h); });
-  var iDesc = head.findIndex(function(h) { return /明细|商品|交易对方|备注|desc|item/i.test(h); });
+  var iDesc = head.findIndex(function(h) { return /项目|明细|商品|交易对方|备注|desc|item/i.test(h); });
   var iType = head.findIndex(function(h) { return /收|type/i.test(h); });
 
   for (var i = hIdx + 1; i < lines.length; i++) {
@@ -141,6 +146,8 @@ function parseText(txt) {
     if (iType >= 0) {
       if (c[iType].indexOf("收") !== -1) t = "收入";
       else if (c[iType].indexOf("支") === -1) continue;
+    } else if (/工资|薪资|奖金|报销/.test(desc)) {
+      t = "收入";
     }
     rows.push({ date: d, type: t, cat: getCat(desc), amt: a, desc: desc });
   }
@@ -149,11 +156,11 @@ function parseText(txt) {
 
 function loadDemo() {
   rows = [
-    { date: "2026-01-01", type: "收入", cat: "薪资收入", amt: 15000, desc: "月度工资" },
-    { date: "2026-01-02", type: "支出", cat: "住房-住宿", amt: 450, desc: "周末订房" },
-    { date: "2026-01-03", type: "支出", cat: "餐饮美食", amt: 85, desc: "朋友午餐" },
-    { date: "2026-01-04", type: "支出", cat: "购物消费", amt: 1299, desc: "淘宝冲动网购" },
-    { date: "2026-01-05", type: "支出", cat: "交通出行", amt: 120, desc: "高铁票" }
+    { date: "2025/1/10", type: "收入", cat: "薪资收入", amt: 3200, desc: "单位1月基本工资入账" },
+    { date: "2025/1/04", type: "支出", cat: "餐饮美食", amt: 86, desc: "菜市场周末买菜与生鲜" },
+    { date: "2025/1/18", type: "支出", cat: "教育提升", amt: 88, desc: "京东自营专业数据分析书籍" },
+    { date: "2025/1/22", type: "支出", cat: "餐饮美食", amt: 260, desc: "老同学聚餐火锅AA" },
+    { date: "2025/1/28", type: "支出", cat: "购物消费", amt: 699, desc: "天猫冲动消费冬季羽绒服" }
   ];
   render();
 }
@@ -180,21 +187,20 @@ function render() {
     ? "总收入: " + inc.toFixed(2) + " | 总支出: " + exp.toFixed(2) + " | 净结余: " + bal.toFixed(2) + " (储蓄率 " + rate + "%)"
     : "Inflow: " + inc.toFixed(2) + " | Outflow: " + exp.toFixed(2) + " | Net: " + bal.toFixed(2) + " (" + rate + "%)");
 
-  // 找出最大支出项，直接生成小白能看懂的本地管理会计诊断报告
   var topCat = "", topVal = 0;
   for (var c in expCatMap) {
     if (expCatMap[c] > topVal) { topVal = expCatMap[c]; topCat = c; }
   }
   var topPct = exp > 0 ? ((topVal / exp) * 100).toFixed(1) : "0";
   var healthHint = inc === 0
-    ? (lang === "zh" ? "当前仅录入支出（适合单次旅行或专项开支复盘）。" : "Expense-only log (ideal for trip or project budget review).")
+    ? (lang === "zh" ? "当前仅录入支出（适合单次旅行或专项开支复盘）。" : "Expense-only log.")
     : (parseFloat(rate) >= 30
       ? (lang === "zh" ? "健康度优秀：储蓄率达到 " + rate + "%，现金流安全垫充足。" : "Healthy cashflow: savings rate is " + rate + "%.")
-      : (lang === "zh" ? "预警提示：当前储蓄率仅 " + rate + "%（低于 30% 安全线），需压缩非必要开支。" : "Alert: savings rate is only " + rate + "% (below 30% target)."));
+      : (lang === "zh" ? "预警提示：当前储蓄率仅 " + rate + "%（低于 30% 安全线），需压缩非必要开支。" : "Alert: savings rate is " + rate + "%."));
 
   document.getElementById("autoReport").textContent = lang === "zh"
-    ? "1. 现金流健康度：" + healthHint + "\n2. 最大资金黑洞：【" + (topCat || "无") + "】共花费 " + topVal.toFixed(2) + " 元，占总支出的 " + topPct + "%。\n3. 优化建议：优先复盘【" + (topCat || "最大开支项") + "】中的冲动性/一次性沉没成本，建议设定单月预算上限为 " + (topVal * 0.8).toFixed(0) + " 元以内。"
-    : "1. Cashflow Health: " + healthHint + "\n2. Top Outflow Category: [" + (topCat || "None") + "] accounts for " + topVal.toFixed(2) + " (" + topPct + "% of total outflow).\n3. Actionable Advice: Trim discretionary sunk costs in [" + (topCat || "top category") + "] and cap next cycle budget at " + (topVal * 0.8).toFixed(0) + ".";
+    ? "1. 现金流健康度：" + healthHint + "\n2. 最大支出黑洞：【" + (topCat || "无") + "】共花费 " + topVal.toFixed(2) + " 元，占总支出的 " + topPct + "%。\n3. 优化建议：优先复盘【" + (topCat || "最大开支项") + "】中的冲动性沉没成本，建议设定单月预算上限为 " + (topVal * 0.8).toFixed(0) + " 元以内。"
+    : "1. Cashflow Health: " + healthHint + "\n2. Top Outflow: [" + (topCat || "None") + "] = " + topVal.toFixed(2) + " (" + topPct + "%).\n3. Advice: Cap [" + (topCat || "top category") + "] under " + (topVal * 0.8).toFixed(0) + ".";
 
   var tb = document.getElementById("tb");
   tb.innerHTML = "";
@@ -205,11 +211,17 @@ function render() {
     var tr = document.createElement("tr");
     tr.innerHTML = "<td>" + p[0] + "</td><td>" + p[1] + "</td><td>" + map[k].toFixed(2) + "</td><td>" + pct + "</td>";
     tb.appendChild(tr);
-        summaryLines.push(p[0] + " - " + p[1] + ": " + map[k].toFixed(2) + " " + String.fromCharCode(40) + pct + String.fromCharCode(41));
+    summaryLines.push(p[0] + " | " + p[1] + " | " + map[k].toFixed(2) + " | " + pct);
   }
+
+  var topExpLines = rows.filter(function(r) { return r.type === "支出"; })
+    .sort(function(a, b) { return b.amt - a.amt; })
+    .slice(0, 15)
+    .map(function(t) { return t.date + " | " + t.cat + " | " + t.amt.toFixed(2) + " | " + t.desc; });
+
   document.getElementById("promptOut").value = (lang === "zh"
-    ? "请作为CIMA管理会计师深度分析以下收支结构，指出低ROI开支并给出可量化优化方案：\n"
-    : "Act as a CIMA management accountant and deeply analyze these cashflows for ROI optimization:\n") + summaryLines.join("\n");
+    ? "你是一位精通家庭资产与个人财务的管理会计专家（CIMA 视角）。\n【总体概况】总收入: " + inc.toFixed(2) + " 元，总支出: " + exp.toFixed(2) + " 元，结余: " + bal.toFixed(2) + " 元（储蓄率 " + rate + "%）\n\n【分类汇总】（类型 | 细分品类 | 金额 | 占比）\n" + summaryLines.join("\n") + "\n\n【最大额支出明细】（日期 | 品类 | 金额 | 具体项目）\n" + topExpLines.join("\n") + "\n\n请基于家庭管理会计原则（关注消费ROI、边际效益、冲动型沉没成本与人力资本投资），给出：\n1. 低效/溢价/冲动型开支诊断（点名具体项目）；\n2. 高回报/值得保留或增加的投入（如教育、健康）；\n3. 针对当前收入水平的可量化月度预算优化方案。"
+    : "Act as a CIMA personal management accountant.\n[Overview] Inflow: " + inc.toFixed(2) + ", Outflow: " + exp.toFixed(2) + ", Net: " + bal.toFixed(2) + " (" + rate + "%)\n\n[Category Summary]\n" + summaryLines.join("\n") + "\n\n[Top Outflows]\n" + topExpLines.join("\n") + "\n\nAnalyze low-ROI impulse spending, high-ROI human capital investments, and give a quantified budget plan.");
 }
 
 function askAI() {
@@ -256,4 +268,3 @@ function copyText() {
 </script>
 </body>
 </html>
-
