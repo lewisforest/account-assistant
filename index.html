@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>Family Management Accounting</title>
+<style>
+  body { font-family: sans-serif; background: #0d1117; color: #e6edf3; max-width: 840px; margin: 30px auto; padding: 0 16px; }
+  .box { background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 18px; margin-bottom: 18px; }
+  input, select, textarea, button { padding: 8px 12px; border-radius: 6px; border: 1px solid #30363d; background: #0d1117; color: #e6edf3; font-size: 14px; }
+  button { background: #58a6ff; color: #0d1177; font-weight: bold; cursor: pointer; border: none; }
+  button.sec { background: #21262d; color: #e6edf3; border: 1px solid #30363d; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+  th, td { border-bottom: 1px solid #30363d; padding: 8px; text-align: left; }
+  textarea { width: 100%; height: 95px; margin-top: 10px; box-sizing: border-box; }
+  .report-card { background: #0d1117; border-left: 4px solid #3fb950; padding: 14px 16px; border-radius: 6px; line-height: 1.7; font-size: 14px; white-space: pre-wrap; margin-top: 10px; }
+</style>
+</head>
+<body>
+
+<div style="display:flex; justify-content:space-between; align-items:center;">
+  <h2 id="title">家庭管理会计与手工记账分析</h2>
+  <button class="sec" onclick="switchLang()" id="langBtn">English</button>
+</div>
+<p style="color:#8b949e; font-size:13px;" id="sub">纯本地浏览器内存计算，绝不上传服务器，关闭即销毁。</p>
+
+<div class="box">
+  <div style="display:flex; gap:8px; flex-wrap:wrap;">
+    <input type="date" id="dDate">
+    <select id="dType"><option value="支出">支出</option><option value="收入">收入</option></select>
+    <input type="number" id="dAmt" placeholder="金额" style="width:100px;">
+    <input type="text" id="dDesc" placeholder="明细（如：订房、午餐、地铁）" style="flex:1;">
+    <button onclick="addOne()" id="btnAdd">+ 记一笔</button>
+  </div>
+  <div style="margin-top:12px; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+    <button onclick="document.getElementById('fileIn').click()" id="btnUpload">上传 CSV / TXT 账单</button>
+    <input type="file" id="fileIn" accept=".csv,.tsv,.txt" style="display:none;" onchange="readFile(this)">
+    <button class="sec" onclick="loadDemo()" id="btnDemo">加载模拟账单测试</button>
+    <button class="sec" onclick="clearData()" id="btnClear">清空</button>
+  </div>
+  <textarea id="pasteArea" placeholder="或直接粘贴表格（支持 Tab 或逗号分隔，需含日期、金额、明细列）：&#10;日期	金额	明细&#10;Jan-26	100	订房&#10;2026/1/3	30	午餐"></textarea>
+  <button class="sec" onclick="parsePaste()" style="margin-top:6px;" id="btnParse">解析粘贴表格</button>
+</div>
+
+<div class="box" id="resBox" style="display:none;">
+  <h3 id="repTitle">📊 管理会计自动诊断报告（小白直读版）</h3>
+  <div id="kpi" style="color:#3fb950; font-weight:bold; margin-bottom:8px;"></div>
+  <div class="report-card" id="autoReport"></div>
+
+  <h3 id="sumTitle" style="margin-top:20px;">📋 分类汇总明细</h3>
+  <table><thead><tr><th id="th1">类型</th><th id="th2">分类</th><th id="th3">金额</th><th id="th4">占比</th></tr></thead><tbody id="tb"></tbody></table>
+
+  <details style="margin-top:18px; border-top:1px solid #30363d; padding-top:12px;">
+    <summary style="cursor:pointer; color:#8b949e; font-weight:bold;" id="proTitle">⚡ 专业进阶：复制给外部 AI 或填入个人 API 深度解读</summary>
+    <textarea id="promptOut" style="height:130px;" readonly></textarea>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+      <button onclick="copyText()" id="btnCopy">一键复制提示词</button>
+      <input type="text" id="apiUrl" placeholder="API URL (https://.../v1/chat/completions)" style="flex:1; min-width:180px;">
+      <input type="text" id="apiModel" placeholder="Model" style="width:120px;">
+      <input type="text" id="apiKey" placeholder="API Key" style="width:130px;">
+      <button class="sec" onclick="askAI()" id="btnAi">AI 深度解读</button>
+    </div>
+    <div class="report-card" id="aiOut" style="display:none; border-left-color:#58a6ff;"></div>
+  </details>
+</div>
+
+<script>
+var lang = "zh";
+var rows = [];
+document.getElementById("dDate").value = new Date().toISOString().slice(0, 10);
+
+var RULES = [
+  ["订房|酒店|民宿", "住房-住宿"], ["门票|景点|电影", "娱乐-门票"],
+  ["地铁|公交|打车|滴滴|高铁|加油", "交通出行"], ["外卖|午餐|晚餐|早餐|咖啡|超市", "餐饮美食"],
+  ["淘宝|京东|拼多多|天猫", "购物消费"], ["医院|药店", "医疗健康"], ["书|课|教育|学习", "教育提升"]
+];
+
+function getCat(desc) {
+  for (var i = 0; i < RULES.length; i++) {
+    if (new RegExp(RULES[i][0]).test(desc)) return RULES[i][1];
+  }
+  return "其他支出";
+}
+
+function addOne() {
+  var d = document.getElementById("dDate").value;
+  var t = document.getElementById("dType").value;
+  var a = parseFloat(document.getElementById("dAmt").value);
+  var desc = document.getElementById("dDesc").value.trim();
+  if (!d || isNaN(a) || a <= 0 || !desc) return alert(lang === "zh" ? "请填写完整信息" : "Please fill all fields");
+  rows.push({ date: d, type: t, cat: getCat(desc), amt: a, desc: desc });
+  document.getElementById("dAmt").value = "";
+  document.getElementById("dDesc").value = "";
+  render();
+}
+
+function readFile(input) {
+  var file = input.files[0];
+  if (!file) return;
+  var reader = new FileReader();
+  reader.onload = function(e) {
+    var buf = e.target.result;
+    var txt = new TextDecoder("utf-8").decode(buf);
+    if (txt.indexOf("\uFFFD") !== -1) txt = new TextDecoder("gbk").decode(buf);
+    parseText(txt);
+    input.value = "";
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function parsePaste() {
+  var txt = document.getElementById("pasteArea").value.trim();
+  if (txt) parseText(txt);
+}
+
+function parseText(txt) {
+  var lines = txt.split(/\r?\n/).filter(function(l) { return l.trim().length > 0; });
+  var sep = "\t", hIdx = -1;
+  for (var j = 0; j < Math.min(lines.length, 25); j++) {
+    if (/日期|时间|date/i.test(lines[j]) && /金额|amount|cost/i.test(lines[j])) {
+      hIdx = j;
+      sep = lines[j].indexOf("\t") !== -1 ? "\t" : ",";
+      break;
+    }
+  }
+  if (hIdx === -1) return alert(lang === "zh" ? "未找到包含日期和金额的表头行" : "Header row with Date & Amount not found");
+
+  var head = lines[hIdx].split(sep);
+  var iDate = head.findIndex(function(h) { return /日期|时间|date/i.test(h); });
+  var iAmt = head.findIndex(function(h) { return /金额|amount|cost/i.test(h); });
+  var iDesc = head.findIndex(function(h) { return /明细|商品|交易对方|备注|desc|item/i.test(h); });
+  var iType = head.findIndex(function(h) { return /收|type/i.test(h); });
+
+  for (var i = hIdx + 1; i < lines.length; i++) {
+    var c = lines[i].split(sep);
+    if (c.length < head.length) continue;
+    var a = Math.abs(parseFloat(String(c[iAmt]).replace(/[¥￥,"]/g, "")));
+    if (isNaN(a) || a === 0) continue;
+    var d = iDate >= 0 ? c[iDate].replace(/"/g, "").trim() : "2026-01-01";
+    var desc = iDesc >= 0 ? c[iDesc].replace(/"/g, "").trim() : "未命名";
+    var t = "支出";
+    if (iType >= 0) {
+      if (c[iType].indexOf("收") !== -1) t = "收入";
+      else if (c[iType].indexOf("支") === -1) continue;
+    }
+    rows.push({ date: d, type: t, cat: getCat(desc), amt: a, desc: desc });
+  }
+  render();
+}
+
+function loadDemo() {
+  rows = [
+    { date: "2026-01-01", type: "收入", cat: "薪资收入", amt: 15000, desc: "月度工资" },
+    { date: "2026-01-02", type: "支出", cat: "住房-住宿", amt: 450, desc: "周末订房" },
+    { date: "2026-01-03", type: "支出", cat: "餐饮美食", amt: 85, desc: "朋友午餐" },
+    { date: "2026-01-04", type: "支出", cat: "购物消费", amt: 1299, desc: "淘宝冲动网购" },
+    { date: "2026-01-05", type: "支出", cat: "交通出行", amt: 120, desc: "高铁票" }
+  ];
+  render();
+}
+
+function clearData() {
+  rows = [];
+  document.getElementById("resBox").style.display = "none";
+}
+
+function render() {
+  if (!rows.length) return;
+  document.getElementById("resBox").style.display = "block";
+  var inc = 0, exp = 0, map = {}, expCatMap = {};
+  rows.forEach(function(r) {
+    if (r.type === "收入") inc += r.amt;
+    else { exp += r.amt; expCatMap[r.cat] = (expCatMap[r.cat] || 0) + r.amt; }
+    var k = r.type + "|" + r.cat;
+    map[k] = (map[k] || 0) + r.amt;
+  });
+
+  var bal = inc - exp;
+  var rate = inc > 0 ? ((bal / inc) * 100).toFixed(1) : "0.0";
+  document.getElementById("kpi").textContent = (lang === "zh"
+    ? "总收入: " + inc.toFixed(2) + " | 总支出: " + exp.toFixed(2) + " | 净结余: " + bal.toFixed(2) + " (储蓄率 " + rate + "%)"
+    : "Inflow: " + inc.toFixed(2) + " | Outflow: " + exp.toFixed(2) + " | Net: " + bal.toFixed(2) + " (" + rate + "%)");
+
+  // 找出最大支出项，直接生成小白能看懂的本地管理会计诊断报告
+  var topCat = "", topVal = 0;
+  for (var c in expCatMap) {
+    if (expCatMap[c] > topVal) { topVal = expCatMap[c]; topCat = c; }
+  }
+  var topPct = exp > 0 ? ((topVal / exp) * 100).toFixed(1) : "0";
+  var healthHint = inc === 0
+    ? (lang === "zh" ? "当前仅录入支出（适合单次旅行或专项开支复盘）。" : "Expense-only log (ideal for trip or project budget review).")
+    : (parseFloat(rate) >= 30
+      ? (lang === "zh" ? "健康度优秀：储蓄率达到 " + rate + "%，现金流安全垫充足。" : "Healthy cashflow: savings rate is " + rate + "%.")
+      : (lang === "zh" ? "预警提示：当前储蓄率仅 " + rate + "%（低于 30% 安全线），需压缩非必要开支。" : "Alert: savings rate is only " + rate + "% (below 30% target)."));
+
+  document.getElementById("autoReport").textContent = lang === "zh"
+    ? "1. 现金流健康度：" + healthHint + "\n2. 最大资金黑洞：【" + (topCat || "无") + "】共花费 " + topVal.toFixed(2) + " 元，占总支出的 " + topPct + "%。\n3. 优化建议：优先复盘【" + (topCat || "最大开支项") + "】中的冲动性/一次性沉没成本，建议设定单月预算上限为 " + (topVal * 0.8).toFixed(0) + " 元以内。"
+    : "1. Cashflow Health: " + healthHint + "\n2. Top Outflow Category: [" + (topCat || "None") + "] accounts for " + topVal.toFixed(2) + " (" + topPct + "% of total outflow).\n3. Actionable Advice: Trim discretionary sunk costs in [" + (topCat || "top category") + "] and cap next cycle budget at " + (topVal * 0.8).toFixed(0) + ".";
+
+  var tb = document.getElementById("tb");
+  tb.innerHTML = "";
+  var summaryLines = [];
+  for (var k in map) {
+    var p = k.split("|");
+    var pct = (p[0] === "支出" && exp > 0) ? ((map[k] / exp) * 100).toFixed(1) + "%" : "-";
+    var tr = document.createElement("tr");
+    tr.innerHTML = "<td>" + p[0] + "</td><td>" + p[1] + "</td><td>" + map[k].toFixed(2) + "</td><td>" + pct + "</td>";
+    tb.appendChild(tr);
+        summaryLines.push(p[0] + " - " + p[1] + ": " + map[k].toFixed(2) + " " + String.fromCharCode(40) + pct + String.fromCharCode(41));
+  }
+  document.getElementById("promptOut").value = (lang === "zh"
+    ? "请作为CIMA管理会计师深度分析以下收支结构，指出低ROI开支并给出可量化优化方案：\n"
+    : "Act as a CIMA management accountant and deeply analyze these cashflows for ROI optimization:\n") + summaryLines.join("\n");
+}
+
+function askAI() {
+  var url = document.getElementById("apiUrl").value.trim();
+  var model = document.getElementById("apiModel").value.trim();
+  var key = document.getElementById("apiKey").value.trim();
+  var out = document.getElementById("aiOut");
+  if (!url || !model || !key) return alert(lang === "zh" ? "请填写 API URL、模型名和 Key" : "Fill API URL, Model, and Key");
+  out.style.display = "block";
+  out.textContent = lang === "zh" ? "正在连接 AI 生成深度报告..." : "Generating AI report...";
+  fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + key },
+    body: JSON.stringify({ model: model, messages: [{ role: "user", content: document.getElementById("promptOut").value }] })
+  }).then(function(r) { return r.json(); }).then(function(d) {
+    out.textContent = (d.choices && d.choices[0] && d.choices[0].message.content) || JSON.stringify(d);
+  }).catch(function(e) { out.textContent = "Error: " + e.message; });
+}
+
+function switchLang() {
+  lang = lang === "zh" ? "en" : "zh";
+  document.getElementById("langBtn").textContent = lang === "zh" ? "English" : "中文";
+  document.getElementById("title").textContent = lang === "zh" ? "家庭管理会计与手工记账分析" : "Family Management Accounting";
+  document.getElementById("sub").textContent = lang === "zh" ? "纯本地浏览器内存计算，绝不上传服务器，关闭即销毁。" : "100% local browser memory calculation. Zero uploads.";
+  document.getElementById("btnAdd").textContent = lang === "zh" ? "+ 记一笔" : "+ Add";
+  document.getElementById("btnUpload").textContent = lang === "zh" ? "上传 CSV / TXT 账单" : "Upload CSV / TXT";
+  document.getElementById("btnDemo").textContent = lang === "zh" ? "加载模拟账单测试" : "Load Demo";
+  document.getElementById("btnClear").textContent = lang === "zh" ? "清空" : "Clear";
+  document.getElementById("btnParse").textContent = lang === "zh" ? "解析粘贴表格" : "Parse Table";
+  document.getElementById("repTitle").textContent = lang === "zh" ? "管理会计自动诊断报告（小白直读版）" : "Auto Management Accounting Report";
+  document.getElementById("sumTitle").textContent = lang === "zh" ? "分类汇总明细" : "Category Summary";
+  document.getElementById("proTitle").textContent = lang === "zh" ? "专业进阶：复制给外部 AI 或填入个人 API 深度解读" : "Pro Mode: Copy Prompt or Connect Your Own API";
+  document.getElementById("btnCopy").textContent = lang === "zh" ? "一键复制提示词" : "Copy Prompt";
+  document.getElementById("btnAi").textContent = lang === "zh" ? "AI 深度解读" : "Run AI Analysis";
+  render();
+}
+
+function copyText() {
+  var el = document.getElementById("promptOut");
+  el.select();
+  document.execCommand("copy");
+  alert(lang === "zh" ? "已复制！" : "Copied!");
+}
+</script>
+</body>
+</html>
+
