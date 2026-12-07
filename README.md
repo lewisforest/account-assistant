@@ -37,4 +37,5 @@ Open-source for personal finance management and educational use.
 
 ## 🤝 Collaboration & Contact
 Open for data analysis, computational modeling, and custom tooling collaborations.
+
 欢迎数据分析、算法建模及定制开发合作，如有需求请通过 **GitHub Issues** 联系作者。
